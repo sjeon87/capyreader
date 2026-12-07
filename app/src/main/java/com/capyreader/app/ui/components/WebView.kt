@@ -1,7 +1,9 @@
 package com.capyreader.app.ui.components
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.net.Uri
+import android.view.KeyEvent
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -18,6 +20,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewAssetLoader.AssetsPathHandler
 import androidx.webkit.WebViewAssetLoader.ResourcesPathHandler
+import com.capyreader.app.ArticleNavigationBridge
 import com.capyreader.app.common.AudioEnclosure
 import com.capyreader.app.common.Media
 import com.capyreader.app.common.WebViewInterface
@@ -230,6 +233,7 @@ class WebViewState(
 fun rememberWebViewState(
     renderer: ArticleRenderer = koinInject(),
     httpClient: OkHttpClient = koinInject(),
+    navigationBridge: ArticleNavigationBridge = koinInject(),
     onNavigateToMedia: (media: Media) -> Unit,
     onRequestLinkDialog: (link: ShareLink) -> Unit,
     onRequestImageDialog: (imageUrl: String) -> Unit = {},
@@ -272,7 +276,7 @@ fun rememberWebViewState(
             onPauseAudio = onPauseAudio,
         )
 
-        val webView = WebView(context).apply {
+        val webView = ArticleWebView(context, navigationBridge::handlesKeyEvent).apply {
             settings.apply {
                 javaScriptEnabled = true
                 mediaPlaybackRequiresUserGesture = false
@@ -303,5 +307,18 @@ fun rememberWebViewState(
                 it.updateAudioPlayState(currentAudioUrlState, isAudioPlayingState)
             }
         }
+    }
+}
+
+internal class ArticleWebView(
+    context: Context,
+    private val shouldYieldKeyEvent: (KeyEvent) -> Boolean,
+) : WebView(context) {
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (shouldYieldKeyEvent(event)) {
+            return false
+        }
+
+        return super.dispatchKeyEvent(event)
     }
 }

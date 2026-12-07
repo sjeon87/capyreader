@@ -98,11 +98,7 @@ class MainActivity : BaseActivity() {
     }
 
     private fun volumeKeyCallback(keyCode: Int): (() -> Unit)? {
-        return when (keyCode) {
-            KeyEvent.KEYCODE_VOLUME_UP -> navigationBridge.onVolumeUp
-            KeyEvent.KEYCODE_VOLUME_DOWN -> navigationBridge.onVolumeDown
-            else -> null
-        }
+        return navigationBridge.volumeKeyCallback(keyCode)
     }
 
     /**
@@ -119,13 +115,7 @@ class MainActivity : BaseActivity() {
             return false
         }
 
-        val callback = when (keyCode) {
-            KeyEvent.KEYCODE_SPACE -> navigationBridge.onPageUp
-            KeyEvent.KEYCODE_1 -> navigationBridge.onShowUnread
-            KeyEvent.KEYCODE_2 -> navigationBridge.onShowAll
-            KeyEvent.KEYCODE_3 -> navigationBridge.onShowStarred
-            else -> null
-        } ?: return false
+        val callback = navigationBridge.shiftShortcutCallback(keyCode) ?: return false
 
         // Swallow key auto-repeat; the action already fired on first press.
         if (event?.repeatCount != 0) {
@@ -148,31 +138,7 @@ class MainActivity : BaseActivity() {
             return false
         }
 
-        if (keyCode == KeyEvent.KEYCODE_H || event?.unicodeChar == '?'.code) {
-            val callback = navigationBridge.onShowHelp ?: return false
-            callback.invoke()
-            return true
-        }
-
-        val callback = when (keyCode) {
-            KeyEvent.KEYCODE_J -> navigationBridge.onSelectNextArticle
-            KeyEvent.KEYCODE_K -> navigationBridge.onSelectPreviousArticle
-            KeyEvent.KEYCODE_M -> navigationBridge.onToggleRead
-            KeyEvent.KEYCODE_F -> navigationBridge.onToggleStar
-            KeyEvent.KEYCODE_W -> navigationBridge.onToggleFullContent
-            KeyEvent.KEYCODE_V -> navigationBridge.onOpenInBrowser
-            KeyEvent.KEYCODE_ENTER,
-            KeyEvent.KEYCODE_NUMPAD_ENTER,
-            KeyEvent.KEYCODE_DPAD_CENTER,
-            KeyEvent.KEYCODE_O -> navigationBridge.onOpenArticle
-            KeyEvent.KEYCODE_ESCAPE -> navigationBridge.onBack
-            // Shift+Space fires on key-down; a shifted key-up reaching here
-            // (overlapping chords) must not fall through to page-down.
-            KeyEvent.KEYCODE_SPACE -> navigationBridge.onPageDown.takeUnless { event?.isShiftPressed == true }
-            KeyEvent.KEYCODE_R -> navigationBridge.onRefresh
-            KeyEvent.KEYCODE_SLASH -> navigationBridge.onFocusSearch
-            else -> null
-        } ?: return false
+        val callback = navigationBridge.keyboardShortcutCallback(keyCode, event) ?: return false
 
         callback.invoke()
 

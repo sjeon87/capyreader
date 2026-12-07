@@ -1,5 +1,7 @@
 package com.capyreader.app
 
+import android.view.KeyEvent
+
 /**
  * Bridges hardware key events received by [MainActivity] (volume keys and
  * bluetooth-keyboard J/K presses) to whichever article surface is showing.
@@ -84,6 +86,72 @@ class ArticleNavigationBridge internal constructor() {
 
     val onVolumeDown: (() -> Unit)?
         get() = latestVolumeRegistration?.onSelectNextArticle
+
+    internal fun volumeKeyCallback(keyCode: Int): (() -> Unit)? {
+        return when (keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> onVolumeUp
+            KeyEvent.KEYCODE_VOLUME_DOWN -> onVolumeDown
+            else -> null
+        }
+    }
+
+    internal fun shiftShortcutCallback(keyCode: Int): (() -> Unit)? {
+        return when (keyCode) {
+            KeyEvent.KEYCODE_SPACE -> onPageUp
+            KeyEvent.KEYCODE_1 -> onShowUnread
+            KeyEvent.KEYCODE_2 -> onShowAll
+            KeyEvent.KEYCODE_3 -> onShowStarred
+            else -> null
+        }
+    }
+
+    internal fun keyboardShortcutCallback(keyCode: Int, event: KeyEvent?): (() -> Unit)? {
+        if (keyCode == KeyEvent.KEYCODE_H || event?.unicodeChar == '?'.code) {
+            return onShowHelp
+        }
+
+        return when (keyCode) {
+            KeyEvent.KEYCODE_J -> onSelectNextArticle
+            KeyEvent.KEYCODE_K -> onSelectPreviousArticle
+            KeyEvent.KEYCODE_M -> onToggleRead
+            KeyEvent.KEYCODE_F -> onToggleStar
+            KeyEvent.KEYCODE_W -> onToggleFullContent
+            KeyEvent.KEYCODE_V -> onOpenInBrowser
+            KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER,
+            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_O -> onOpenArticle
+            KeyEvent.KEYCODE_ESCAPE -> onBack
+            // Shift+Space runs on key-down. Ignore shifted key-up so it does not run page-down.
+            KeyEvent.KEYCODE_SPACE -> onPageDown.takeUnless { event?.isShiftPressed == true }
+            KeyEvent.KEYCODE_R -> onRefresh
+            KeyEvent.KEYCODE_SLASH -> onFocusSearch
+            else -> null
+        }
+    }
+
+    /**
+     * Returns true when a registered shortcut handles [event].
+     *
+     * Also returns true on key-up for registered Shift shortcuts so key-up
+     * still clears pending Shift state if the user releases Shift first.
+     */
+    fun handlesKeyEvent(event: KeyEvent): Boolean {
+        val keyCode = event.keyCode
+        if (volumeKeyCallback(keyCode) != null) {
+            return true
+        }
+
+        if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) {
+            return false
+        }
+
+        if ((event.isShiftPressed || event.action == KeyEvent.ACTION_UP) && shiftShortcutCallback(keyCode) != null) {
+            return true
+        }
+
+        return keyboardShortcutCallback(keyCode, event) != null
+    }
 
     private fun findLatestCallback(selector: (Callbacks) -> (() -> Unit)?): (() -> Unit)? {
         for (callbacks in registrations.values.reversed()) {

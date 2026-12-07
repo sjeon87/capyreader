@@ -1,12 +1,16 @@
 package com.capyreader.app
 
 import android.content.Context
+import android.view.KeyEvent
+import android.webkit.WebView
 import com.capyreader.app.preferences.AppPreferences
 import com.capyreader.app.ui.articles.initialArticleIndex
 import com.capyreader.app.ui.articles.neighborArticleIndex
+import com.capyreader.app.ui.components.ArticleWebView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -15,6 +19,10 @@ import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowWebView
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class)
@@ -255,5 +263,144 @@ class ArticleNavigationTest {
 
         assertEquals(true, readerReadCalled)
         assertEquals(true, screenHelpCalled)
+    }
+
+    @Test
+    fun `handlesKeyEvent returns true for registered shortcuts on down and up`() {
+        val bridge = ArticleNavigationBridge()
+        bridge.register(
+            Any(),
+            ArticleNavigationBridge.Callbacks(
+                onSelectNextArticle = {},
+                onBack = {},
+                onPageDown = {},
+                onPageUp = {},
+                onShowUnread = {},
+                onShowHelp = {},
+                onSelectPreviousArticle = {},
+                handlesVolumeKeys = true,
+            )
+        )
+
+        val keys = listOf(
+            KeyEvent.KEYCODE_J to 0,
+            KeyEvent.KEYCODE_SPACE to 0,
+            KeyEvent.KEYCODE_ESCAPE to 0,
+            KeyEvent.KEYCODE_H to 0,
+            KeyEvent.KEYCODE_SPACE to KeyEvent.META_SHIFT_ON,
+            KeyEvent.KEYCODE_1 to KeyEvent.META_SHIFT_ON,
+            KeyEvent.KEYCODE_VOLUME_UP to 0,
+            KeyEvent.KEYCODE_VOLUME_DOWN to 0,
+        )
+
+        for ((keyCode, metaState) in keys) {
+            assertTrue(
+                "Expected ACTION_DOWN for keyCode=$keyCode meta=$metaState",
+                bridge.handlesKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, 0, metaState))
+            )
+            assertTrue(
+                "Expected ACTION_UP for keyCode=$keyCode meta=$metaState",
+                bridge.handlesKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, keyCode, 0, metaState))
+            )
+        }
+
+        val questionDown = KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SLASH, 0, KeyEvent.META_SHIFT_ON)
+        val questionUp = KeyEvent(0, 0, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SLASH, 0, KeyEvent.META_SHIFT_ON)
+        assertEquals('?'.code, questionUp.unicodeChar)
+        assertTrue(bridge.handlesKeyEvent(questionDown))
+        assertTrue(bridge.handlesKeyEvent(questionUp))
+    }
+
+    @Test
+    fun `handlesKeyEvent returns true on key-up for shift shortcuts after shift release`() {
+        val bridge = ArticleNavigationBridge()
+        bridge.register(
+            Any(),
+            ArticleNavigationBridge.Callbacks(
+                onPageUp = {},
+                onShowUnread = {},
+            )
+        )
+
+        assertTrue(bridge.handlesKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_1)))
+        assertTrue(bridge.handlesKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SPACE)))
+    }
+
+    @Test
+    fun `handlesKeyEvent returns false when ctrl alt or meta is pressed`() {
+        val bridge = ArticleNavigationBridge()
+        bridge.register(
+            Any(),
+            ArticleNavigationBridge.Callbacks(
+                onSelectNextArticle = {},
+                onShowUnread = {},
+                onPageDown = {},
+            )
+        )
+
+        val modifiers = listOf(
+            KeyEvent.META_CTRL_ON,
+            KeyEvent.META_ALT_ON,
+            KeyEvent.META_META_ON,
+        )
+
+        for (modifier in modifiers) {
+            assertFalse(bridge.handlesKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_C, 0, modifier)))
+            assertFalse(bridge.handlesKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_C, 0, modifier)))
+            assertFalse(bridge.handlesKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_J, 0, modifier)))
+            assertFalse(bridge.handlesKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_J, 0, modifier)))
+        }
+    }
+
+    @Test
+    fun `handlesKeyEvent returns false for unregistered shortcuts`() {
+        val bridge = ArticleNavigationBridge()
+        bridge.register(
+            Any(),
+            ArticleNavigationBridge.Callbacks(
+                onSelectNextArticle = {},
+                onSelectPreviousArticle = {},
+                handlesVolumeKeys = false,
+            )
+        )
+
+        assertFalse(bridge.handlesKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)))
+        assertFalse(bridge.handlesKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER)))
+        assertFalse(bridge.handlesKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)))
+        assertFalse(bridge.handlesKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_UP)))
+        assertFalse(bridge.handlesKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN)))
+    }
+
+    @Test
+    @Config(shadows = [KeyConsumingShadowWebView::class])
+    fun `ArticleWebView yields registered shortcut events and delegates others`() {
+        val bridge = ArticleNavigationBridge()
+        bridge.register(
+            Any(),
+            ArticleNavigationBridge.Callbacks(
+                onSelectNextArticle = {},
+            )
+        )
+        val webView = ArticleWebView(context, bridge::handlesKeyEvent)
+        val shadow = Shadow.extract<KeyConsumingShadowWebView>(webView)
+
+        val jDown = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_J)
+        assertFalse(webView.dispatchKeyEvent(jDown))
+        assertTrue(shadow.dispatchedEvents.isEmpty())
+
+        val ctrlC = KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_C, 0, KeyEvent.META_CTRL_ON)
+        assertTrue(webView.dispatchKeyEvent(ctrlC))
+        assertEquals(listOf(ctrlC), shadow.dispatchedEvents)
+    }
+}
+
+@Implements(WebView::class)
+class KeyConsumingShadowWebView : ShadowWebView() {
+    val dispatchedEvents = mutableListOf<KeyEvent>()
+
+    @Implementation
+    fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        dispatchedEvents.add(event)
+        return true
     }
 }
